@@ -24,16 +24,16 @@ from launcher_core import GROUP_MINUS, Target
 APP_TITLE = "Chrome Multi Launcher"
 CONFIRM_ABOVE = 20  # ask before opening more windows than this
 
-BG = "#1F2633"
-PANEL = "#29313F"
-FIELD = "#323B4B"
-HOVER = "#3C4659"
-BORDER = "#414C60"
-ACCENT = "#3B74D9"
-ACCENT_HOVER = "#3264BD"
+BG = "#323C4D"
+PANEL = "#3D485B"
+FIELD = "#4A566B"
+HOVER = "#57647B"
+BORDER = "#5F6D85"
+ACCENT = "#3B82F6"
+ACCENT_HOVER = "#2F6FDB"
 STOP = "#B91C1C"
-TEXT = "#EEF1F6"
-MUTED = "#A9B2C3"
+TEXT = "#F7F9FC"
+MUTED = "#C5CEDD"
 COLUMNS = 5
 BATCH_SIZES = ["5", "8", "10", "15"]
 
