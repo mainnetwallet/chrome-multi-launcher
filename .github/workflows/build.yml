@@ -58,13 +58,44 @@ jobs:
           & $iscc.FullName "/DAppVersion=$version" installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer build failed" }
 
-      - name: Test the installer (silent install and uninstall)
+      - name: Test the installer (install, update over a running app, uninstall)
         shell: pwsh
         run: |
           $dir = "$env:LOCALAPPDATA\Programs\ChromeMultiLauncher"
-          $p = Start-Process "installer-output\ChromeMultiLauncher-Setup.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          $exe = "$dir\ChromeMultiLauncher.exe"
+          $setup = "installer-output\ChromeMultiLauncher-Setup.exe"
+
+          # 1. Fresh install
+          $p = Start-Process $setup -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Setup exited with code $($p.ExitCode)" }
-          if (-not (Test-Path "$dir\ChromeMultiLauncher.exe")) { throw "App was not installed" }
+          if (-not (Test-Path $exe)) { throw "App was not installed" }
+
+          # 2. Start the app and leave it open, then install again over it. This is the
+          #    update case: Setup must stop the running copy itself and must not stop at
+          #    Windows' "applications are using files that need to be updated" page.
+          $null = Start-Process $exe
+          $deadline = (Get-Date).AddSeconds(40)
+          while ((Get-Date) -lt $deadline -and -not (Get-Process ChromeMultiLauncher -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) { Start-Sleep 1 }
+          $running = @(Get-Process ChromeMultiLauncher -ErrorAction SilentlyContinue)
+          if ($running.Count -eq 0) { throw "The app did not start, so the update case cannot be tested" }
+          "App running with $($running.Count) process(es); updating over it"
+
+          $log = "$env:RUNNER_TEMP\update.log"
+          $p = Start-Process $setup -ArgumentList "/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=$log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Update over a running app exited with code $($p.ExitCode)" }
+          $text = Get-Content $log -Raw
+          if ($text -match "RestartManager found an application using one of our files") { throw "Restart Manager still found the app in use:`n$text" }
+          if ($text -notmatch "stop-app\.ps1 finished with code 1[01]") { throw "Setup did not stop the running app itself:`n$text" }
+          if (Get-Process ChromeMultiLauncher -ErrorAction SilentlyContinue) { throw "The old copy is still running after the update" }
+          if (-not (Test-Path $exe)) { throw "App is missing after the update" }
+
+          # 3. Updating when nothing is running must stay quiet and succeed
+          $log = "$env:RUNNER_TEMP\update2.log"
+          $p = Start-Process $setup -ArgumentList "/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/LOG=$log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Update with nothing running exited with code $($p.ExitCode)" }
+          if ((Get-Content $log -Raw) -notmatch "stop-app\.ps1 finished with code 0 ") { throw "Expected 'nothing running' when no copy was open" }
+
+          # 4. Uninstall
           Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait
 
       - name: Upload the installer (Actions > Artifacts)
