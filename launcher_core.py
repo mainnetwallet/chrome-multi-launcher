@@ -43,6 +43,7 @@ DEFAULT_CONFIG: Dict[str, object] = {
     "use_url": True,
     "new_window": False,
     "delay_ms": 600,
+    "batch_size": 10,
     "main_count": 45,      # shortcuts 1.lnk .. 45.lnk
     "minus_count": 30,     # shortcuts -1.lnk .. -30.lnk
 }
@@ -89,6 +90,11 @@ def default_shortcut_folder() -> str:
         if candidate.is_dir():
             return str(candidate)
     return str(home / "OneDrive" / "Desktop")
+
+
+def batches(count: int, size: int) -> List[List[int]]:
+    """Split 1..count into consecutive groups of ``size`` (the last may be shorter)."""
+    return [list(range(a, min(a + size, count + 1))) for a in range(1, count + 1, size)]
 
 
 # --------------------------------------------------------------------------
@@ -195,6 +201,7 @@ def load_config(path: Optional[Path] = None) -> Dict[str, object]:
     cfg["use_url"] = bool(cfg["use_url"])
     cfg["new_window"] = bool(cfg["new_window"])
     cfg["delay_ms"] = _clamp_int(cfg["delay_ms"], 600, 0, 10000)
+    cfg["batch_size"] = _clamp_int(cfg["batch_size"], 10, 1, 200)
     cfg["main_count"] = _clamp_int(cfg["main_count"], 45, 1, 200)
     cfg["minus_count"] = _clamp_int(cfg["minus_count"], 30, 1, 200)
     return cfg

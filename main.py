@@ -1,7 +1,8 @@
 """Chrome Multi Launcher - desktop app (CustomTkinter).
 
 Opens many Chrome profile shortcuts (1.lnk .. 45.lnk and -1.lnk .. -30.lnk on
-your Desktop) in one click, with or without a link.
+your Desktop) in one click, by batch.
+A typed link is opened; an empty link box opens Chrome on its New Tab page.
 """
 from __future__ import annotations
 
@@ -15,20 +16,23 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 import launcher_core as core
-from launcher_core import GROUP_MAIN, GROUP_MINUS, Target
+from launcher_core import GROUP_MINUS, Target
 
 APP_TITLE = "Chrome Multi Launcher"
 CONFIRM_ABOVE = 20  # ask before opening more windows than this
 
-CHIP_OFF = ("#E2E8F0", "#2A2F3A")
-CHIP_OFF_HOVER = ("#CBD5E1", "#374151")
-CHIP_ON = "#2563EB"
-CHIP_ON_HOVER = "#1D4ED8"
-TEXT_OFF = ("#0F172A", "#E5E7EB")
-TEXT_ON = "#FFFFFF"
-TEXT_MISSING = "#EF4444"
-WARNING = "#F59E0B"
-MUTED = ("gray35", "gray65")
+BG = "#111318"
+PANEL = "#171A21"
+FIELD = "#1C2029"
+HOVER = "#262B36"
+BORDER = "#2A2F3A"
+ACCENT = "#6D5EF6"
+ACCENT_HOVER = "#5B4CE0"
+STOP = "#B91C1C"
+TEXT = "#E8EAF0"
+MUTED = "#8B93A5"
+COLUMNS = 5
+BATCH_SIZES = ["5", "8", "10", "15"]
 
 
 def resource_path(relative: str) -> Path:
@@ -37,264 +41,191 @@ def resource_path(relative: str) -> Path:
     return base / relative
 
 
+def button(parent, text, command, **kw):
+    options = dict(height=36, corner_radius=10, fg_color=FIELD, hover_color=HOVER,
+                   border_width=1, border_color=BORDER, text_color=TEXT)
+    options.update(kw)
+    return ctk.CTkButton(parent, text=text, command=command, **options)
+
+
+def entry(parent, **kw):
+    return ctk.CTkEntry(parent, corner_radius=10, fg_color=FIELD, border_width=1,
+                        border_color=BORDER, text_color=TEXT, **kw)
+
+
+def panel(parent):
+    frame = ctk.CTkFrame(parent, fg_color=PANEL, corner_radius=12, border_width=1, border_color=BORDER)
+    frame.pack(fill="x", padx=4, pady=6)
+    return frame
+
+
 class App(ctk.CTk):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(fg_color=BG)
         self.cfg = core.load_config()
-        self.counts = {
-            GROUP_MAIN: int(self.cfg["main_count"]),
-            GROUP_MINUS: int(self.cfg["minus_count"]),
-        }
-        self.selected = {group: set() for group in core.GROUPS}
-        self.chips = {group: {} for group in core.GROUPS}
-        self.quick_entries = {}
-        self.tab_groups = {}
-        self.missing = set()
+        self.counts = {g: int(self.cfg[f"{g}_count"]) for g in core.GROUPS}
+        self.selected = {g: set() for g in core.GROUPS}  # chosen batch indexes
+        self.chips = {}
         self.events = queue.Queue()
         self.stop_flag = threading.Event()
         self.worker = None
 
         self.title(APP_TITLE)
-        self.geometry("940x760")
-        self.minsize(880, 680)
-        self._set_icon()
-
-        self.url_var = ctk.StringVar(value=str(self.cfg["url"]))
-        self.use_url_var = ctk.BooleanVar(value=bool(self.cfg["use_url"]))
-        self.new_window_var = ctk.BooleanVar(value=bool(self.cfg["new_window"]))
-        self.folder_var = ctk.StringVar(value=str(self.cfg["folder"]))
-        self.delay_var = ctk.StringVar(value=str(self.cfg["delay_ms"]))
-
-        self._build_ui()
-        self._on_use_url()
-        self._update_summary()
-
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.after(100, self._drain_events)
-        self.after(300, self._check_shortcuts)
-
-    # ------------------------------------------------------------------ UI
-    def _set_icon(self) -> None:
+        self.geometry("760x720")
+        self.minsize(680, 560)
         icon = resource_path("assets/icon.ico")
         if sys.platform.startswith("win") and icon.exists():
             # CustomTkinter sets its own icon shortly after start-up, so set ours later.
-            self.after(250, lambda: self._try_icon(icon))
+            self.after(250, lambda: self.iconbitmap(str(icon)))
 
-    def _try_icon(self, icon: Path) -> None:
-        try:
-            self.iconbitmap(str(icon))
-        except Exception:
-            pass
+        self.url_var = ctk.StringVar(value=str(self.cfg["url"]))
+        self.folder_var = ctk.StringVar(value=str(self.cfg["folder"]))
+        self.delay_var = ctk.StringVar(value=str(self.cfg["delay_ms"]))
+        self.size_var = ctk.StringVar(value=str(self.cfg["batch_size"]))
 
-    def _card(self, row: int) -> ctk.CTkFrame:
-        card = ctk.CTkFrame(self, corner_radius=12)
-        card.grid(row=row, column=0, sticky="ew", padx=20, pady=5)
-        return card
+        self._build_ui()
+        self._draw_batches()
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.after(100, self._drain_events)
 
+    # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
-        bold = ctk.CTkFont(size=14, weight="bold")
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(6, weight=1)
-
-        # Header
         header = ctk.CTkFrame(self, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(16, 4))
-        ctk.CTkLabel(header, text=APP_TITLE, font=ctk.CTkFont(size=24, weight="bold")).pack(anchor="w")
-        ctk.CTkLabel(
-            header,
-            text="Open many Chrome profile shortcuts at once - with a link or without.",
-            text_color=MUTED,
-        ).pack(anchor="w")
+        header.pack(fill="x", padx=20, pady=(16, 6))
+        ctk.CTkLabel(header, text=APP_TITLE, text_color=TEXT,
+                     font=ctk.CTkFont(size=20, weight="bold")).pack(side="left")
+        button(header, "\u2699 Settings", self._toggle_settings, width=100).pack(side="right")
 
-        # Link card
-        card = self._card(1)
-        card.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(card, text="Website link", font=bold).grid(
-            row=0, column=0, sticky="w", padx=16, pady=(12, 4)
-        )
-        self.url_entry = ctk.CTkEntry(
-            card, textvariable=self.url_var, height=36, placeholder_text="https://example.com"
-        )
-        self.url_entry.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 8))
-        options = ctk.CTkFrame(card, fg_color="transparent")
-        options.grid(row=2, column=0, sticky="w", padx=16, pady=(0, 12))
-        ctk.CTkSwitch(
-            options, text="Open with this link", variable=self.use_url_var, command=self._on_use_url
-        ).pack(side="left", padx=(0, 28))
-        ctk.CTkCheckBox(options, text="Open in a new window", variable=self.new_window_var).pack(
-            side="left"
-        )
-
-        # Folder card
-        card = self._card(2)
-        card.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(card, text="Shortcut folder", font=bold).grid(
-            row=0, column=0, padx=(16, 10), pady=(12, 4)
-        )
-        ctk.CTkEntry(card, textvariable=self.folder_var, height=34).grid(
-            row=0, column=1, sticky="ew", pady=(12, 4)
-        )
-        ctk.CTkButton(card, text="Browse", width=80, command=self._browse).grid(
-            row=0, column=2, padx=8, pady=(12, 4)
-        )
-        ctk.CTkButton(card, text="Check", width=80, command=self._check_shortcuts).grid(
-            row=0, column=3, padx=(0, 16), pady=(12, 4)
-        )
-        self.folder_status = ctk.CTkLabel(card, text="", text_color=MUTED, anchor="w")
-        self.folder_status.grid(row=1, column=0, columnspan=4, sticky="w", padx=16, pady=(0, 10))
-
-        # Selection card
-        card = self._card(3)
-        card.grid_columnconfigure(0, weight=1)
-        self.tabs = ctk.CTkTabview(card, height=250)
-        self.tabs.grid(row=0, column=0, sticky="ew", padx=12, pady=(6, 2))
-        for group, title in (
-            (GROUP_MAIN, f"Main  (1 - {self.counts[GROUP_MAIN]})"),
-            (GROUP_MINUS, f"Minus  (-1 to -{self.counts[GROUP_MINUS]})"),
-        ):
-            tab = self.tabs.add(title)
-            self.tab_groups[title] = group
-            self._build_group_tab(tab, group)
-        self.summary_label = ctk.CTkLabel(card, text="", anchor="w")
-        self.summary_label.grid(row=1, column=0, sticky="w", padx=16, pady=(0, 10))
-
-        # Action bar
-        bar = ctk.CTkFrame(self, fg_color="transparent")
-        bar.grid(row=4, column=0, sticky="ew", padx=20, pady=(6, 2))
-        bar.grid_columnconfigure(2, weight=1)
-        ctk.CTkLabel(bar, text="Delay between windows (ms)").grid(row=0, column=0, padx=(4, 8))
-        ctk.CTkEntry(bar, textvariable=self.delay_var, width=80).grid(row=0, column=1)
-        self.stop_btn = ctk.CTkButton(
-            bar,
-            text="Stop",
-            width=90,
-            height=42,
-            fg_color="#B91C1C",
-            hover_color="#991B1B",
-            state="disabled",
-            command=self._stop,
-        )
-        self.stop_btn.grid(row=0, column=3, padx=8)
-        self.open_btn = ctk.CTkButton(
-            bar,
-            text="Open Chrome",
-            width=170,
-            height=42,
-            font=ctk.CTkFont(size=15, weight="bold"),
-            command=self._start,
-        )
-        self.open_btn.grid(row=0, column=4)
-
-        # Progress + log
-        self.progress = ctk.CTkProgressBar(self)
-        self.progress.grid(row=5, column=0, sticky="ew", padx=24, pady=(8, 6))
+        footer = ctk.CTkFrame(self, fg_color="transparent")
+        footer.pack(side="bottom", fill="x", padx=20, pady=(4, 16))
+        footer.grid_columnconfigure(0, weight=1)
+        self.count_label = ctk.CTkLabel(footer, text="", text_color=TEXT, anchor="w",
+                                        font=ctk.CTkFont(size=16, weight="bold"))
+        self.count_label.grid(row=0, column=0, sticky="w")
+        self.status = ctk.CTkLabel(footer, text="Ready", text_color=MUTED, anchor="w")
+        self.status.grid(row=1, column=0, sticky="w")
+        self.go = button(footer, "", self._go, width=210, height=46, fg_color=ACCENT,
+                         hover_color=ACCENT_HOVER, font=ctk.CTkFont(size=15, weight="bold"))
+        self.go.grid(row=0, column=1, rowspan=2)
+        self.progress = ctk.CTkProgressBar(footer, height=5, fg_color=FIELD, progress_color=ACCENT)
+        self.progress.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         self.progress.set(0)
-        self.log = ctk.CTkTextbox(self, height=110, font=ctk.CTkFont(family="Consolas", size=12))
-        self.log.grid(row=6, column=0, sticky="nsew", padx=20, pady=(0, 16))
-        self.log.configure(state="disabled")
 
-    def _build_group_tab(self, tab, group: str) -> None:
-        count = self.counts[group]
+        self.body = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.body.pack(fill="both", expand=True, padx=10)
 
-        bar = ctk.CTkFrame(tab, fg_color="transparent")
-        bar.pack(fill="x", pady=(2, 8))
-        ctk.CTkLabel(bar, text="Quick select").pack(side="left")
-        entry = ctk.CTkEntry(bar, width=230, placeholder_text="1-8   or   1,3,5-9")
-        entry.pack(side="left", padx=(8, 8))
-        entry.bind("<Return>", lambda _e, g=group: self._apply_quick(g))
-        self.quick_entries[group] = entry
-        ctk.CTkButton(bar, text="Apply", width=70, command=lambda g=group: self._apply_quick(g)).pack(
-            side="left", padx=(0, 6)
-        )
-        ctk.CTkButton(
-            bar,
-            text="Select all",
-            width=90,
-            fg_color=CHIP_OFF,
-            hover_color=CHIP_OFF_HOVER,
-            text_color=TEXT_OFF,
-            command=lambda g=group: self._select_all(g),
-        ).pack(side="left", padx=(0, 6))
-        ctk.CTkButton(
-            bar,
-            text="Clear",
-            width=70,
-            fg_color=CHIP_OFF,
-            hover_color=CHIP_OFF_HOVER,
-            text_color=TEXT_OFF,
-            command=lambda g=group: self._clear(g),
-        ).pack(side="left")
+        self.settings = ctk.CTkFrame(self.body, fg_color=PANEL, corner_radius=12,
+                                     border_width=1, border_color=BORDER)
+        row = ctk.CTkFrame(self.settings, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(12, 4))
+        ctk.CTkLabel(row, text="Shortcut folder", text_color=MUTED).pack(side="left")
+        entry(row, textvariable=self.folder_var).pack(side="left", fill="x", expand=True, padx=8)
+        button(row, "Browse", self._browse, width=80).pack(side="left")
+        row = ctk.CTkFrame(self.settings, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(4, 12))
+        ctk.CTkLabel(row, text="Batch size", text_color=MUTED).pack(side="left")
+        ctk.CTkOptionMenu(row, values=BATCH_SIZES, variable=self.size_var, width=80,
+                          fg_color=FIELD, button_color=BORDER, button_hover_color=HOVER,
+                          command=lambda _v: self._resize_batches()).pack(side="left", padx=(8, 24))
+        ctk.CTkLabel(row, text="Delay (ms)", text_color=MUTED).pack(side="left")
+        entry(row, textvariable=self.delay_var, width=80).pack(side="left", padx=8)
 
-        grid = ctk.CTkFrame(tab, fg_color="transparent")
-        grid.pack(fill="both", expand=True)
-        columns = 10
-        for number in range(1, count + 1):
-            label = f"-{number}" if group == GROUP_MINUS else str(number)
-            chip = ctk.CTkButton(
-                grid,
-                text=label,
-                width=58,
-                height=32,
-                corner_radius=8,
-                fg_color=CHIP_OFF,
-                hover_color=CHIP_OFF_HOVER,
-                text_color=TEXT_OFF,
-                command=lambda g=group, n=number: self._toggle(g, n),
-            )
-            chip.grid(row=(number - 1) // columns, column=(number - 1) % columns, padx=3, pady=3)
-            self.chips[group][number] = chip
+        self.link_panel = panel(self.body)
+        url = entry(self.link_panel, textvariable=self.url_var, height=42)
+        url.pack(fill="x", padx=14, pady=(14, 4))
+        url.bind("<Return>", lambda _e: self._start())
+        self.hint = ctk.CTkLabel(self.link_panel, text="", text_color=MUTED, anchor="w")
+        self.hint.pack(fill="x", padx=16, pady=(0, 8))
+        self.url_var.trace_add("write", lambda *_: self._update_hint())
+        self._update_hint()
 
-    # ----------------------------------------------------------- selection
-    def _toggle(self, group: str, number: int) -> None:
-        chosen = self.selected[group]
-        chosen.symmetric_difference_update({number})
-        self._refresh_group(group)
+        card = panel(self.body)
+        self.grids = {}
+        for group in core.GROUPS:
+            title = "Minus" if group == GROUP_MINUS else "Main"
+            ctk.CTkLabel(card, text=title, text_color=MUTED, anchor="w").pack(fill="x", padx=16, pady=(8, 0))
+            grid = ctk.CTkFrame(card, fg_color="transparent")
+            grid.pack(fill="x", padx=10)
+            grid.grid_columnconfigure(tuple(range(COLUMNS)), weight=1, uniform="batch")
+            self.grids[group] = grid
+        row = ctk.CTkFrame(card, fg_color="transparent")
+        row.pack(fill="x", padx=14, pady=(6, 12))
+        button(row, "Clear", self._clear, width=80).pack(side="right")
+        button(row, "Select all", self._select_all, width=100).pack(side="right", padx=8)
 
-    def _apply_quick(self, group: str) -> None:
-        try:
-            numbers = core.parse_selection(self.quick_entries[group].get(), self.counts[group])
-        except ValueError as exc:
-            messagebox.showerror("Quick select", str(exc))
+    def _toggle_settings(self) -> None:
+        if self.settings.winfo_manager():
+            self.settings.pack_forget()
+        else:
+            self.settings.pack(fill="x", padx=4, pady=6, before=self.link_panel)
+
+    def _update_hint(self) -> None:
+        text = self.url_var.get().strip()
+        if len(text) > 70:
+            text = text[:67] + "..."
+        self.hint.configure(text=f"Opens {text}" if text else "Website link is optional. Empty opens a new tab.")
+
+    # ------------------------------------------------------------- batches
+    def _batch_size(self) -> int:
+        return int(self.size_var.get())
+
+    def _draw_batches(self) -> None:
+        for chip in self.chips.values():
+            chip.destroy()
+        self.chips = {}
+        for group in core.GROUPS:
+            for index, numbers in enumerate(core.batches(self.counts[group], self._batch_size())):
+                first, last = numbers[0], numbers[-1]
+                if group == GROUP_MINUS:
+                    text = f"-{first} to -{last}"
+                else:
+                    text = f"{first} \u2013 {last}"
+                chip = button(self.grids[group], text, lambda g=group, i=index: self._toggle(g, i),
+                              width=80, height=46, font=ctk.CTkFont(size=15))
+                chip.grid(row=index // COLUMNS, column=index % COLUMNS, sticky="ew", padx=4, pady=4)
+                self.chips[group, index] = chip
+        self._refresh()
+
+    def _resize_batches(self) -> None:
+        if self._running():
+            self.size_var.set(str(self.cfg["batch_size"]))
             return
-        self.selected[group] = set(numbers)
-        self._refresh_group(group)
+        self.cfg["batch_size"] = self._batch_size()
+        self.selected = {g: set() for g in core.GROUPS}
+        self._draw_batches()
 
-    def _select_all(self, group: str) -> None:
-        self.selected[group] = set(range(1, self.counts[group] + 1))
-        self._refresh_group(group)
+    def _toggle(self, group: str, index: int) -> None:
+        self.selected[group] ^= {index}
+        self._refresh()
 
-    def _clear(self, group: str) -> None:
-        self.selected[group] = set()
-        self._refresh_group(group)
+    def _select_all(self) -> None:
+        for group, index in self.chips:
+            self.selected[group].add(index)
+        self._refresh()
 
-    def _refresh_group(self, group: str) -> None:
-        for number, chip in self.chips[group].items():
-            on = number in self.selected[group]
-            is_missing = Target(group, number) in self.missing
-            chip.configure(
-                fg_color=CHIP_ON if on else CHIP_OFF,
-                hover_color=CHIP_ON_HOVER if on else CHIP_OFF_HOVER,
-                text_color=TEXT_ON if on else (TEXT_MISSING if is_missing else TEXT_OFF),
-            )
-        self._update_summary()
+    def _clear(self) -> None:
+        self.selected = {g: set() for g in core.GROUPS}
+        self._refresh()
 
-    def _update_summary(self) -> None:
-        main = len(self.selected[GROUP_MAIN])
-        minus = len(self.selected[GROUP_MINUS])
-        self.summary_label.configure(
-            text=f"Selected: {main + minus} Chrome  (Main {main}, Minus {minus})"
-        )
-
-    def _collect_targets(self):
+    def _targets(self):
         targets = []
         for group in core.GROUPS:
-            targets.extend(Target(group, n) for n in sorted(self.selected[group]))
+            split = core.batches(self.counts[group], self._batch_size())
+            targets.extend(Target(group, n) for i in sorted(self.selected[group]) for n in split[i])
         return targets
 
-    # ------------------------------------------------------------ settings
-    def _on_use_url(self) -> None:
-        self.url_entry.configure(state="normal" if self.use_url_var.get() else "disabled")
+    def _refresh(self) -> None:
+        for (group, index), chip in self.chips.items():
+            on = index in self.selected[group]
+            chip.configure(fg_color=ACCENT if on else FIELD,
+                           hover_color=ACCENT_HOVER if on else HOVER,
+                           border_color=ACCENT if on else BORDER)
+        total = len(self._targets())
+        self.count_label.configure(text=f"{total} Chrome selected")
+        if not self._running():
+            self.go.configure(text=f"Open {total} Chrome")
 
+    # ------------------------------------------------------------ settings
     def _read_delay(self) -> int:
         try:
             return max(0, min(10000, int(self.delay_var.get().strip())))
@@ -302,78 +233,43 @@ class App(ctk.CTk):
             return 600
 
     def _save_settings(self) -> None:
-        self.cfg.update(
-            folder=self.folder_var.get().strip(),
-            url=self.url_var.get().strip(),
-            use_url=bool(self.use_url_var.get()),
-            new_window=bool(self.new_window_var.get()),
-            delay_ms=self._read_delay(),
-        )
+        self.cfg.update(folder=self.folder_var.get().strip(), url=self.url_var.get().strip(),
+                        delay_ms=self._read_delay(), batch_size=self._batch_size())
         core.save_config(self.cfg)
 
     def _browse(self) -> None:
-        chosen = filedialog.askdirectory(
-            title="Select the folder that holds your Chrome shortcuts",
-            initialdir=self.folder_var.get() or None,
-        )
+        chosen = filedialog.askdirectory(title="Select the folder that holds your Chrome shortcuts",
+                                         initialdir=self.folder_var.get() or None)
         if chosen:
             self.folder_var.set(chosen.replace("/", "\\") if sys.platform.startswith("win") else chosen)
-            self._check_shortcuts()
-
-    def _check_shortcuts(self) -> None:
-        folder = self.folder_var.get().strip()
-        targets = core.all_targets(self.counts[GROUP_MAIN], self.counts[GROUP_MINUS])
-        if not folder or not Path(folder).is_dir():
-            self.missing = set()
-            self.folder_status.configure(
-                text="Folder not found. Press Browse and pick the folder that holds your shortcuts.",
-                text_color=TEXT_MISSING,
-            )
-        else:
-            found, missing = core.check_shortcuts(folder, targets)
-            self.missing = set(missing)
-            if missing:
-                shown = ", ".join(t.label for t in missing[:20])
-                more = f" and {len(missing) - 20} more" if len(missing) > 20 else ""
-                self.folder_status.configure(
-                    text=f"Found {len(found)} of {len(targets)} shortcuts. Missing (red): {shown}{more}",
-                    text_color=WARNING,
-                )
-            else:
-                self.folder_status.configure(
-                    text=f"All {len(targets)} shortcuts found.", text_color=MUTED
-                )
-        for group in core.GROUPS:
-            self._refresh_group(group)
 
     # ------------------------------------------------------------- launching
+    def _running(self) -> bool:
+        return self.worker is not None
+
+    def _go(self) -> None:
+        if self._running():
+            self.stop_flag.set()
+            self.status.configure(text="Stopping...")
+        else:
+            self._start()
+
     def _start(self) -> None:
-        if self.worker is not None and self.worker.is_alive():
+        if self._running():
             return
-
-        targets = self._collect_targets()
+        targets = self._targets()
         if not targets:
-            messagebox.showinfo(APP_TITLE, "Select at least one Chrome first (click numbers or use Quick select).")
+            self.status.configure(text="Select a batch first.")
             return
-
         folder = self.folder_var.get().strip()
         if not folder or not Path(folder).is_dir():
-            messagebox.showerror(APP_TITLE, "The shortcut folder was not found. Press Browse to choose it.")
+            messagebox.showerror(APP_TITLE, "The shortcut folder was not found. Open Settings and press Browse.")
             return
-
-        url = None
-        if self.use_url_var.get():
-            try:
-                url = core.normalize_url(self.url_var.get())
-            except ValueError as exc:
-                messagebox.showerror("Link problem", str(exc))
-                return
-            if url is None:
-                messagebox.showerror(
-                    "Link missing", "Type a link, or turn off 'Open with this link' to open Chrome without one."
-                )
-                return
-
+        try:
+            url = core.normalize_url(self.url_var.get())
+        except ValueError as exc:
+            messagebox.showerror("Link problem", str(exc))
+            return
         if len(targets) > CONFIRM_ABOVE and not messagebox.askyesno(
             APP_TITLE, f"You are about to open {len(targets)} Chrome windows. Continue?"
         ):
@@ -382,75 +278,49 @@ class App(ctk.CTk):
         self._save_settings()
         self.stop_flag.clear()
         self.progress.set(0)
-        self._set_running(True)
-        self._log(
-            f"Opening {len(targets)} Chrome" + (f" with {url}" if url else " (no link)")
-            + (" in new windows" if self.new_window_var.get() else "")
-        )
-
+        self.status.configure(text="Starting...")
         self.worker = threading.Thread(
-            target=self._worker_main,
-            args=(targets, folder, url, bool(self.new_window_var.get()), self._read_delay()),
-            daemon=True,
+            target=self._worker_main, args=(targets, folder, url, self._read_delay()), daemon=True
         )
+        self.go.configure(text="Stop", fg_color=STOP, hover_color=STOP)
         self.worker.start()
 
-    def _worker_main(self, targets, folder, url, new_window, delay_ms) -> None:
-        def on_progress(done, total, result):
-            self.events.put(("progress", done, total, result))
-
+    def _worker_main(self, targets, folder, url, delay_ms) -> None:
         try:
             results = core.launch_targets(
-                targets,
-                folder,
-                url=url,
-                new_window=new_window,
-                delay_ms=delay_ms,
-                on_progress=on_progress,
+                targets, folder, url=url, delay_ms=delay_ms,
+                on_progress=lambda done, total, result: self.events.put(("progress", done, total)),
                 should_stop=self.stop_flag.is_set,
             )
             self.events.put(("done", results))
         except Exception as exc:  # never leave the window stuck in "running"
             self.events.put(("error", str(exc) or exc.__class__.__name__))
 
-    def _stop(self) -> None:
-        self.stop_flag.set()
-        self.stop_btn.configure(state="disabled")
-        self._log("Stopping after the current window...")
-
-    def _set_running(self, running: bool) -> None:
-        self.open_btn.configure(state="disabled" if running else "normal")
-        self.stop_btn.configure(state="normal" if running else "disabled")
+    def _finish(self, status: str) -> None:
+        self.worker = None
+        self.status.configure(text=status)
+        self.go.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER)
+        self._refresh()
 
     def _drain_events(self) -> None:
-        try:
-            while True:
-                event = self.events.get_nowait()
-                kind = event[0]
-                if kind == "progress":
-                    _, done, total, result = event
-                    self.progress.set(done / total if total else 0)
-                    status = "OK  " if result.ok else "FAIL"
-                    self._log(f"{status} {result.target.label}.lnk - {result.message}")
-                elif kind == "done":
-                    results = event[1]
-                    opened = sum(1 for r in results if r.ok)
-                    failed = len(results) - opened
-                    suffix = " (stopped)" if self.stop_flag.is_set() else ""
-                    self._log(f"Finished{suffix}: {opened} opened, {failed} failed.")
-                    self._set_running(False)
-                elif kind == "error":
-                    self._log(f"Error: {event[1]}")
-                    self._set_running(False)
-        except queue.Empty:
-            pass
         self.after(100, self._drain_events)
-
-    def _log(self, message: str) -> None:
-        self.log.configure(state="normal")
-        self.log.insert("end", f"[{datetime.now():%H:%M:%S}] {message}\n")
-        self.log.see("end")
-        self.log.configure(state="disabled")
+        while not self.events.empty():
+            event = self.events.get_nowait()
+            if event[0] == "progress":
+                _, done, total = event
+                self.progress.set(done / total)
+                self.status.configure(text=f"Opening {done} of {total}")
+            elif event[0] == "error":
+                self._finish(f"Error: {event[1]}")
+            else:
+                results = event[1]
+                failed = [r for r in results if not r.ok]
+                stopped = " (stopped)" if self.stop_flag.is_set() else ""
+                self._finish(f"Finished{stopped}: {len(results) - len(failed)} opened, {len(failed)} failed.")
+                if failed:
+                    lines = "\n".join(f"{r.target.filename}: {r.message}" for r in failed[:15])
+                    more = f"\n...and {len(failed) - 15} more" if len(failed) > 15 else ""
+                    messagebox.showwarning(APP_TITLE, lines + more)
 
     def _on_close(self) -> None:
         self._save_settings()

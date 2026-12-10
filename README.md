@@ -23,20 +23,11 @@ The app appears in the Start menu and on the Desktop. Remove it from **Settings 
 
 ## How to use
 
-1. Type the link, for example `https://example.com` (`example.com` also works, `https://` is added for you).
-2. Pick Chromes on the **Main** or **Minus** tab:
-   - click the number buttons, or
-   - type in **Quick select**: `1-8`, `1,3,5-9`, or `all`, then press **Apply**.
-3. Press **Open Chrome**.
+1. Type a website link, or leave it empty to open Chrome on a new tab.
+2. Click one or more batches (Main or Minus), or **Select all**.
+3. Press **Open Chrome**. The same button stops a run.
 
-Other options:
-
-- **Open with this link** switch: turn it **off** to open the Chrome windows with no link at all.
-- **Open in a new window**: adds `--new-window` so each Chrome gets its own window instead of a new tab.
-- **Delay between windows**: pause in milliseconds between launches (default 600). Raise it if your PC is slow.
-- **Stop**: stops after the current window.
-- Opening more than 20 windows asks for confirmation first.
-- Missing shortcut files show in **red** after pressing **Check**.
+**Settings** holds the shortcut folder, batch size (5, 8, 10 or 15) and the delay between windows.
 
 ## How it works
 
