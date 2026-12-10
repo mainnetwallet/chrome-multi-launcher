@@ -9,12 +9,14 @@ from __future__ import annotations
 import queue
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+import chrome_windows
 import launcher_core as core
 from launcher_core import GROUP_MINUS, Target
 
@@ -69,6 +71,9 @@ class App(ctk.CTk):
         self.events = queue.Queue()
         self.stop_flag = threading.Event()
         self.worker = None
+        self.tracker = chrome_windows.Tracker()
+        self.track_until = 0.0
+        self.closing = False
 
         self.title(APP_TITLE)
         self.geometry("760x560")
@@ -87,6 +92,7 @@ class App(ctk.CTk):
         self._draw_batches()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._drain_events)
+        self.after(500, self._track_windows)
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
@@ -106,9 +112,11 @@ class App(ctk.CTk):
         self.status.grid(row=1, column=0, sticky="w")
         self.go = button(footer, "", self._go, width=210, height=46, fg_color=ACCENT,
                          hover_color=ACCENT_HOVER, font=ctk.CTkFont(size=15, weight="bold"))
-        self.go.grid(row=0, column=1, rowspan=2)
+        self.go.grid(row=0, column=2, rowspan=2)
+        self.close_btn = button(footer, "Close opened (0)", self._close_opened, width=170, height=46)
+        self.close_btn.grid(row=0, column=1, rowspan=2, padx=(0, 10))
         self.progress = ctk.CTkProgressBar(footer, height=5, fg_color=FIELD, progress_color=ACCENT)
-        self.progress.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        self.progress.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         self.progress.set(0)
 
         self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=BG,
@@ -289,6 +297,9 @@ class App(ctk.CTk):
 
         self._save_settings()
         self.stop_flag.clear()
+        self.closing = False
+        self.tracker.begin()
+        self.track_until = float("inf")
         self.progress.set(0)
         self.status.configure(text="Starting...")
         self.worker = threading.Thread(
@@ -300,7 +311,7 @@ class App(ctk.CTk):
     def _worker_main(self, targets, folder, url, delay_ms) -> None:
         try:
             results = core.launch_targets(
-                targets, folder, url=url, delay_ms=delay_ms,
+                targets, folder, url=url, new_window=True, delay_ms=delay_ms,
                 on_progress=lambda done, total, result: self.events.put(("progress", done, total)),
                 should_stop=self.stop_flag.is_set,
             )
@@ -310,6 +321,7 @@ class App(ctk.CTk):
 
     def _finish(self, status: str) -> None:
         self.worker = None
+        self.track_until = time.monotonic() + 15  # slow windows may still be appearing
         self.status.configure(text=status)
         self.go.configure(fg_color=ACCENT, hover_color=ACCENT_HOVER)
         self._refresh()
@@ -333,6 +345,27 @@ class App(ctk.CTk):
                     lines = "\n".join(f"{r.target.filename}: {r.message}" for r in failed[:15])
                     more = f"\n...and {len(failed) - 15} more" if len(failed) > 15 else ""
                     messagebox.showwarning(APP_TITLE, lines + more)
+
+    # ------------------------------------------------------- opened windows
+    def _track_windows(self) -> None:
+        self.after(500, self._track_windows)
+        count = self.tracker.scan(adopt=time.monotonic() < self.track_until)
+        if self.closing:
+            self.tracker.close_all()  # also catches windows that appear late
+        self.close_btn.configure(text=f"Close opened ({count})")
+
+    def _close_opened(self) -> None:
+        count = self.tracker.scan(adopt=time.monotonic() < self.track_until)
+        if not count and not self._running():
+            self.status.configure(text="No Chrome opened by this app.")
+            return
+        if self._running():
+            self.stop_flag.set()
+        if not messagebox.askyesno(APP_TITLE, "Close all Chrome windows opened by this app?"):
+            return
+        self.closing = time.monotonic() < self.track_until
+        self.tracker.scan(adopt=self.closing)
+        self.status.configure(text=f"Closing {self.tracker.close_all()} Chrome windows")
 
     def _on_close(self) -> None:
         self._save_settings()

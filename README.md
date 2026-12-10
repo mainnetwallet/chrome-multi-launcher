@@ -26,6 +26,7 @@ The app appears in the Start menu and on the Desktop. Remove it from **Settings 
 1. Type a website link, or leave it empty to open Chrome on a new tab.
 2. Click one or more batches (Main or Minus), or **Select all**.
 3. Press **Open Chrome**. The same button stops a run.
+4. **Close opened** closes the Chrome windows this app opened since it started. Each Chrome opens in a new window for this.
 
 **Settings** holds the shortcut folder, batch size (5, 8, 10 or 15) and the delay between windows.
 
