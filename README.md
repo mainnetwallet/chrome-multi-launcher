@@ -15,8 +15,8 @@ Default folder: `C:\Users\<you>\OneDrive\Desktop` (falls back to `Desktop`). You
 
 ## Install on Windows
 
-1. Open **Actions**, then the latest successful **Build Windows EXE** run.
-2. Download **Artifacts > ChromeMultiLauncher-Setup** and unzip it.
+1. Open **Releases** and pick the latest version. Every build of `main` is published there.
+2. Download `ChromeMultiLauncher-Setup.exe`.
 3. Run `ChromeMultiLauncher-Setup.exe` and press **Install**. No admin rights are needed.
 
 The app appears in the Start menu and on the Desktop. Remove it from **Settings > Apps**.
