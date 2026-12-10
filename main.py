@@ -6,6 +6,7 @@ A typed link is opened; an empty link box opens Chrome on its New Tab page.
 """
 from __future__ import annotations
 
+import math
 import queue
 import sys
 import threading
@@ -76,8 +77,8 @@ class App(ctk.CTk):
         self.closing = False
 
         self.title(APP_TITLE)
-        self.geometry("760x560")
-        self.minsize(680, 520)
+        self.geometry("760x520")
+        self.minsize(680, 300)
         icon = resource_path("assets/icon.ico")
         if sys.platform.startswith("win") and icon.exists():
             # CustomTkinter sets its own icon shortly after start-up, so set ours later.
@@ -93,6 +94,7 @@ class App(ctk.CTk):
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._drain_events)
         self.after(500, self._track_windows)
+        self.after(400, self._fit_height)  # again once display scaling is known
 
     # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
@@ -119,9 +121,8 @@ class App(ctk.CTk):
         self.progress.grid(row=2, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         self.progress.set(0)
 
-        self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=BG,
-                                           scrollbar_button_hover_color=BORDER)
-        self.body.pack(fill="both", expand=True, padx=10)
+        self.body = ctk.CTkFrame(self, fg_color="transparent")
+        self.body.pack(fill="x", padx=10)
 
         self.settings = ctk.CTkFrame(self.body, fg_color=PANEL, corner_radius=12,
                                      border_width=1, border_color=BORDER)
@@ -165,18 +166,18 @@ class App(ctk.CTk):
     def _toggle_settings(self) -> None:
         if self.settings.winfo_manager():
             self.settings.pack_forget()
+            self._fit_height()
         else:
             self.settings.pack(fill="x", padx=4, pady=6, before=self.link_panel)
         self._fit_height()
 
     def _fit_height(self) -> None:
-        """Size the window to its content, so there is no large empty area."""
+        """Size the window to exactly what it holds, so there is no empty area."""
         if self.state() == "zoomed":
             return
-        size = self._batch_size()
-        rows = sum(-(-len(core.batches(self.counts[g], size)) // COLUMNS) for g in core.GROUPS)
-        height = 560 + max(0, rows - 2) * 54 + (110 if self.settings.winfo_manager() else 0)
-        self.geometry(f"760x{height}")
+        self.update_idletasks()
+        scale = ctk.ScalingTracker.get_window_scaling(self)
+        self.geometry(f"760x{math.ceil(self.winfo_reqheight() / scale)}")
 
     def _update_hint(self) -> None:
         text = self.url_var.get().strip()
@@ -299,6 +300,7 @@ class App(ctk.CTk):
         self.stop_flag.clear()
         self.closing = False
         self.tracker.begin()
+        self.attributes("-topmost", True)  # stay above the Chrome windows while opening
         self.track_until = float("inf")
         self.progress.set(0)
         self.status.configure(text="Starting...")
@@ -349,6 +351,8 @@ class App(ctk.CTk):
     # ------------------------------------------------------- opened windows
     def _track_windows(self) -> None:
         self.after(500, self._track_windows)
+        if self.worker is None and time.monotonic() >= self.track_until:
+            self.attributes("-topmost", False)
         count = self.tracker.scan(adopt=time.monotonic() < self.track_until)
         if self.closing:
             self.tracker.close_all()  # also catches windows that appear late
