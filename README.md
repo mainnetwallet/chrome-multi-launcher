@@ -24,7 +24,7 @@ The app appears in the Start menu and on the Desktop. Remove it from **Settings 
 ## How to use
 
 1. Type a website link, or leave it empty to open Chrome on a new tab.
-2. Click one or more batches (Main or Minus), or **Select all**.
+2. Click one or more batches (Main or Minus), or **Select all**. For an exact range, type it in **Custom range**, e.g. From `5` to `30`, and pick Main or Minus.
 3. Press **Open Chrome**. The same button stops a run.
 4. **Close opened** closes the Chrome windows this app opened since it started. Each Chrome opens in a new window for this.
 
@@ -89,6 +89,6 @@ requirements.txt
 ## Bangla quick guide
 
 1. Upore link ta boshan.
-2. Main ba Minus tab theke number click korun, ba Quick select e `1-8` likhe Apply din.
+2. Main ba Minus batch click korun, ba **Custom range** e From `1` To `8` likhun (ba `5` theke `30`). Minus er jonno Minus select korun.
 3. **Open Chrome** chapun. Link chhara kholte chaile "Open with this link" switch ta off korun.
 4. Exe pete: GitHub e push korun, tarpor **Actions > Artifacts** theke download korun.

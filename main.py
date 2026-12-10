@@ -68,6 +68,7 @@ class App(ctk.CTk):
         self.cfg = core.load_config()
         self.counts = {g: int(self.cfg[f"{g}_count"]) for g in core.GROUPS}
         self.selected = {g: set() for g in core.GROUPS}  # chosen batch indexes
+        self.custom = None  # targets from the From/To boxes, or None when they are empty
         self.chips = {}
         self.events = queue.Queue()
         self.stop_flag = threading.Event()
@@ -88,6 +89,7 @@ class App(ctk.CTk):
         self.folder_var = ctk.StringVar(value=str(self.cfg["folder"]))
         self.delay_var = ctk.StringVar(value=str(self.cfg["delay_ms"]))
         self.size_var = ctk.StringVar(value=str(self.cfg["batch_size"]))
+        self.custom_group = ctk.StringVar(value="Main")
 
         self._build_ui()
         self._draw_batches()
@@ -158,8 +160,22 @@ class App(ctk.CTk):
             grid.pack(fill="x", padx=10)
             grid.grid_columnconfigure(tuple(range(COLUMNS)), weight=1, uniform="batch")
             self.grids[group] = grid
+        ctk.CTkLabel(card, text="Custom range", text_color=MUTED, anchor="w").pack(fill="x", padx=16, pady=(8, 0))
         row = ctk.CTkFrame(card, fg_color="transparent")
-        row.pack(fill="x", padx=14, pady=(6, 12))
+        row.pack(fill="x", padx=14, pady=(4, 12))
+        # No textvariable here: CustomTkinter hides the placeholder when one is set.
+        self.from_box = entry(row, width=80, height=36, placeholder_text="From", justify="center")
+        self.from_box.pack(side="left")
+        ctk.CTkLabel(row, text="to", text_color=MUTED).pack(side="left", padx=8)
+        self.to_box = entry(row, width=80, height=36, placeholder_text="To", justify="center")
+        self.to_box.pack(side="left")
+        for box in (self.from_box, self.to_box):
+            box.bind("<KeyRelease>", lambda e: self._custom_changed() if e.keysym != "Return" else None)
+            box.bind("<Return>", lambda _e: self._start())
+        ctk.CTkSegmentedButton(row, values=["Main", "Minus"], variable=self.custom_group, height=36, width=150,
+                               fg_color=FIELD, selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+                               unselected_color=FIELD, unselected_hover_color=HOVER, text_color=TEXT,
+                               command=lambda _v: self._custom_changed()).pack(side="left", padx=(12, 0))
         button(row, "Clear", self._clear, width=80).pack(side="right")
         button(row, "Select all", self._select_all, width=100).pack(side="right", padx=8)
 
@@ -215,20 +231,52 @@ class App(ctk.CTk):
         self.selected = {g: set() for g in core.GROUPS}
         self._draw_batches()
 
+    def _clear_custom(self) -> None:
+        for box in (self.from_box, self.to_box):
+            if box.get():
+                box.delete(0, "end")
+        self.custom = None
+
+    def _custom_changed(self) -> None:
+        """Typing in From/To replaces the batch buttons with that exact range."""
+        start, end = self.from_box.get(), self.to_box.get()
+        if not start.strip() and not end.strip():
+            self.custom = None
+            self._refresh()
+            return
+        group = GROUP_MINUS if self.custom_group.get() == "Minus" else core.GROUP_MAIN
+        self.selected = {g: set() for g in core.GROUPS}
+        try:
+            numbers = core.parse_range(start, end, self.counts[group])
+        except ValueError as exc:
+            self.custom = []
+            if not self._running():
+                self.status.configure(text=str(exc))
+        else:
+            self.custom = [Target(group, n) for n in numbers]
+            if not self._running():
+                self.status.configure(text=f"Opens {self.custom[0].label} to {self.custom[-1].label}")
+        self._refresh()
+
     def _toggle(self, group: str, index: int) -> None:
+        self._clear_custom()
         self.selected[group] ^= {index}
         self._refresh()
 
     def _select_all(self) -> None:
+        self._clear_custom()
         for group, index in self.chips:
             self.selected[group].add(index)
         self._refresh()
 
     def _clear(self) -> None:
+        self._clear_custom()
         self.selected = {g: set() for g in core.GROUPS}
         self._refresh()
 
     def _targets(self):
+        if self.custom is not None:
+            return list(self.custom)
         targets = []
         for group in core.GROUPS:
             split = core.batches(self.counts[group], self._batch_size())
@@ -280,7 +328,8 @@ class App(ctk.CTk):
             return
         targets = self._targets()
         if not targets:
-            self.status.configure(text="Select a batch first.")
+            if self.custom is None:
+                self.status.configure(text="Select a batch or type a range first.")
             return
         folder = self.folder_var.get().strip()
         if not folder or not Path(folder).is_dir():

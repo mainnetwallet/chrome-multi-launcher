@@ -34,6 +34,26 @@ class ParseSelectionTests(unittest.TestCase):
                     core.parse_selection(bad, 45)
 
 
+class ParseRangeTests(unittest.TestCase):
+    def test_from_to(self):
+        self.assertEqual(core.parse_range("1", "8", 45), list(range(1, 9)))
+        self.assertEqual(core.parse_range(" 5 ", "30", 45), list(range(5, 31)))
+
+    def test_single_box(self):
+        self.assertEqual(core.parse_range("7", "", 45), [7])
+        self.assertEqual(core.parse_range("", "7", 45), [7])
+
+    def test_reversed_and_minus_sign(self):
+        self.assertEqual(core.parse_range("8", "3", 45), [3, 4, 5, 6, 7, 8])
+        self.assertEqual(core.parse_range("-2", "-4", 30), [2, 3, 4])
+
+    def test_invalid(self):
+        for a, b in [("", ""), ("0", "5"), ("1", "46"), ("a", "5"), ("1.5", "3")]:
+            with self.subTest(a=a, b=b):
+                with self.assertRaises(ValueError):
+                    core.parse_range(a, b, 45)
+
+
 class NormalizeUrlTests(unittest.TestCase):
     def test_empty_is_none(self):
         self.assertIsNone(core.normalize_url(""))

@@ -138,6 +138,29 @@ def parse_selection(text: str, max_number: int) -> List[int]:
     return sorted(numbers)
 
 
+def parse_range(start_text: str, end_text: str, max_number: int) -> List[int]:
+    """Numbers from a From box and a To box, e.g. 5 and 30 -> [5, 6, ..., 30].
+
+    One empty box means just the other number. Reversed boxes are swapped.
+    A leading minus sign is ignored, so -5 works for the Minus group.
+    Raises ValueError with a readable message for anything invalid.
+    """
+    values = []
+    for raw in (start_text, end_text):
+        text = (raw or "").strip().lstrip("-").strip()
+        if not text:
+            continue
+        if not text.isdigit():
+            raise ValueError(f"'{raw.strip()}' is not a number.")
+        values.append(int(text))
+    if not values:
+        raise ValueError("Type a From and a To number.")
+    start, end = min(values), max(values)
+    if start < 1 or end > max_number:
+        raise ValueError(f"Numbers must be between 1 and {max_number}.")
+    return list(range(start, end + 1))
+
+
 _SCHEME = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.\-]*)://")
 _ALLOWED_SCHEMES = {"http", "https", "file", "chrome"}
 _IPV4_HOST = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/|\?|#|$)")
