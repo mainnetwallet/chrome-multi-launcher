@@ -13,6 +13,14 @@ Default folder: `C:\Users\<you>\OneDrive\Desktop` (falls back to `Desktop`). You
 
 > The group counts (45 and 30) can be changed in `%APPDATA%\ChromeMultiLauncher\config.json` (`main_count`, `minus_count`).
 
+## Install on Windows
+
+1. Open **Actions**, then the latest successful **Build Windows EXE** run.
+2. Download **Artifacts > ChromeMultiLauncher-Setup** and unzip it.
+3. Run `ChromeMultiLauncher-Setup.exe` and press **Install**. No admin rights are needed.
+
+The app appears in the Start menu and on the Desktop. Remove it from **Settings > Apps**.
+
 ## How to use
 
 1. Type the link, for example `https://example.com` (`example.com` also works, `https://` is added for you).
