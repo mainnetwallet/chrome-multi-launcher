@@ -21,16 +21,16 @@ from launcher_core import GROUP_MINUS, Target
 APP_TITLE = "Chrome Multi Launcher"
 CONFIRM_ABOVE = 20  # ask before opening more windows than this
 
-BG = "#111318"
-PANEL = "#171A21"
-FIELD = "#1C2029"
-HOVER = "#262B36"
-BORDER = "#2A2F3A"
-ACCENT = "#6D5EF6"
-ACCENT_HOVER = "#5B4CE0"
+BG = "#1F2633"
+PANEL = "#29313F"
+FIELD = "#323B4B"
+HOVER = "#3C4659"
+BORDER = "#414C60"
+ACCENT = "#3B74D9"
+ACCENT_HOVER = "#3264BD"
 STOP = "#B91C1C"
-TEXT = "#E8EAF0"
-MUTED = "#8B93A5"
+TEXT = "#EEF1F6"
+MUTED = "#A9B2C3"
 COLUMNS = 5
 BATCH_SIZES = ["5", "8", "10", "15"]
 
@@ -71,8 +71,8 @@ class App(ctk.CTk):
         self.worker = None
 
         self.title(APP_TITLE)
-        self.geometry("760x720")
-        self.minsize(680, 560)
+        self.geometry("760x560")
+        self.minsize(680, 520)
         icon = resource_path("assets/icon.ico")
         if sys.platform.startswith("win") and icon.exists():
             # CustomTkinter sets its own icon shortly after start-up, so set ours later.
@@ -111,7 +111,8 @@ class App(ctk.CTk):
         self.progress.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
         self.progress.set(0)
 
-        self.body = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        self.body = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=BG,
+                                           scrollbar_button_hover_color=BORDER)
         self.body.pack(fill="both", expand=True, padx=10)
 
         self.settings = ctk.CTkFrame(self.body, fg_color=PANEL, corner_radius=12,
@@ -158,6 +159,16 @@ class App(ctk.CTk):
             self.settings.pack_forget()
         else:
             self.settings.pack(fill="x", padx=4, pady=6, before=self.link_panel)
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Size the window to its content, so there is no large empty area."""
+        if self.state() == "zoomed":
+            return
+        size = self._batch_size()
+        rows = sum(-(-len(core.batches(self.counts[g], size)) // COLUMNS) for g in core.GROUPS)
+        height = 560 + max(0, rows - 2) * 54 + (110 if self.settings.winfo_manager() else 0)
+        self.geometry(f"760x{height}")
 
     def _update_hint(self) -> None:
         text = self.url_var.get().strip()
@@ -185,6 +196,7 @@ class App(ctk.CTk):
                 chip.grid(row=index // COLUMNS, column=index % COLUMNS, sticky="ew", padx=4, pady=4)
                 self.chips[group, index] = chip
         self._refresh()
+        self._fit_height()
 
     def _resize_batches(self) -> None:
         if self._running():
